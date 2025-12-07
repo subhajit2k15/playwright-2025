@@ -8,20 +8,30 @@ export default defineConfig({
   testDir: './tests',
   // Where Playwright stores test artifacts like traces/videos/screenshots
   outputDir: 'test-results',
-  // Reporters for CLI, HTML report, JUnit for CI, and Allure for detailed reporting
+  // Reporters for CLI and HTML report (keep attractive HTML + JUnit for CI)
   reporter: [
     ['list'],
-    ['html', { outputFolder: 'playwright-report', open: 'never' }],
-    ['junit', { outputFile: 'test-results/junit-results.xml' }],
-    ['allure-playwright']
+    [
+      'html',
+      {
+        outputFolder: 'playwright-report',
+        open: 'on-failure',
+        // Embed attachments (screenshots) directly into the HTML report
+        embedAttachments: true
+      }
+    ],
+    ['junit', { outputFile: 'test-results/junit-results.xml' }]
   ],
   use: {
     baseURL: process.env.BASE_URL,
     headless: false,                  // show browser
     // Default artifact settings
-    screenshot: 'only-on-failure',
+    // Take screenshots for all tests (pass & fail) to make reports more visual
+    screenshot: 'on',
+    // Record video only for failures to save space
     video: 'retain-on-failure',
-    trace: 'retain-on-failure',
+    // Keep trace on first retry for debugging flakes
+    trace: 'on-first-retry',
   },
   projects: [
     {
