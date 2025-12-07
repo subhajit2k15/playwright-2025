@@ -7,7 +7,8 @@
     "test": "npx playwright test",
     "test:headed": "npx playwright test --headed",
     "show-report": "npx playwright show-report",
-    "report": "npx playwright show-report"
+    "report": "npx playwright show-report",
+    "run-suite-report": "node ./scripts/runSuiteReport.js"
   },
   "keywords": [],
   "author": "",
