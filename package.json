@@ -13,7 +13,8 @@
     "allure": "npm run allure:report && npm run allure:open",
     "allure:gen": "node ./scripts/generateAllure.js",
     "allure:gen:suite": "node ./scripts/generateAllure.js",
-    "allure:run-suite": "node ./scripts/runSuiteAndGenerate.js"
+    "allure:run-suite": "node ./scripts/runSuiteAndGenerate.js",
+    "allure:view-zip": "node ./scripts/viewReportFromZip.js"
   },
   "keywords": [],
   "author": "",
@@ -22,6 +23,7 @@
   "devDependencies": {
     "@playwright/test": "^1.57.0",
     "@types/node": "^24.10.1",
+    "adm-zip": "^0.5.16",
     "allure": "^3.0.0-beta.25",
     "allure-commandline": "^2.34.1",
     "allure-playwright": "^3.4.3",
