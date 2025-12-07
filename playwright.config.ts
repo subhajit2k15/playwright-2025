@@ -1,8 +1,10 @@
 import { defineConfig, devices } from '@playwright/test';
 import * as dotenv from 'dotenv';
 
-// Load environment variables from the tests/.env file so tests run when .env is inside tests/
-dotenv.config({ path: './tests/.env' });
+// Load environment variables from tests/.env for local runs
+dotenv.config({ path: './tests/.env', override: false });
+
+const isCI = !!process.env.CI;
 
 export default defineConfig({
   testDir: './tests',
@@ -15,7 +17,7 @@ export default defineConfig({
       'html',
       {
         outputFolder: 'playwright-report',
-        open: 'on-failure',
+        open: 'never',
         // Embed attachments (screenshots) directly into the HTML report
         embedAttachments: true
       }
@@ -24,7 +26,8 @@ export default defineConfig({
   ],
   use: {
     baseURL: process.env.BASE_URL,
-    headless: false,                  // show browser
+    // Run headed locally but force headless on CI
+    headless: isCI,
     // Default artifact settings
     // Take screenshots for all tests (pass & fail) to make reports more visual
     screenshot: 'on',
@@ -47,8 +50,16 @@ export default defineConfig({
         // @ts-ignore
         deviceScaleFactor: undefined,
         viewport: null,
-        // slowMo slows down actions (ms). Adjust as needed.
-        launchOptions: { args: ['--start-maximized', '--disable-infobars'], slowMo: 60 }
+        launchOptions: {
+          args: [
+            '--start-maximized',
+            '--disable-infobars',
+            '--no-sandbox',
+            '--disable-setuid-sandbox'
+          ],
+          // Increase timeout a bit on CI
+          timeout: isCI ? 120000 : 0
+        }
       },
     }
   ]

@@ -1,57 +1,159 @@
-#!/usr/bin/env node
-const { execSync } = require('child_process');
+const { execSync, spawnSync } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 
-// Usage: node scripts/runSuiteReport.js <suiteName> [testPath]
-// Example: node scripts/runSuiteReport.js orangehrm tests/orangehrm
-
-const suite = process.argv[2] || process.env.SUITE || 'suite';
-const testPath = process.argv[3] || `tests/${suite}`;
-
-function run(cmd, env = {}) {
+function run(cmd, opts = {}) {
   console.log('> ' + cmd);
-  execSync(cmd, { stdio: 'inherit', env: { ...process.env, ...env } });
+  const res = spawnSync(cmd, { shell: true, stdio: 'inherit', ...opts });
+  if (res.status !== 0) {
+    const err = new Error(`Command failed: ${cmd}`);
+    err.code = res.status;
+    throw err;
+  }
 }
 
 function timestamp() {
-  return new Date().toISOString().replace(/[:.]/g, '-');
+  const d = new Date();
+  return d.toISOString().replace(/[:.]/g, '-');
 }
 
-try {
-  // Run Playwright tests (scoped to path if exists)
-  const pathExists = fs.existsSync(testPath);
-  const playCmd = pathExists ? `npx playwright test ${testPath}` : `npx playwright test`;
-  run(playCmd);
-
-  // After test run, Playwright HTML reporter outputs to playwright-report by default
-  const reportDir = path.resolve('playwright-report');
-  if (!fs.existsSync(reportDir)) {
-    console.error('No Playwright HTML report found at playwright-report');
-    process.exit(0);
+function findFirstImage(dir) {
+  const exts = ['.png', '.jpg', '.jpeg', '.webp'];
+  const entries = fs.readdirSync(dir, { withFileTypes: true });
+  for (const e of entries) {
+    const p = path.join(dir, e.name);
+    if (e.isFile() && exts.includes(path.extname(e.name).toLowerCase())) return p;
+    if (e.isDirectory()) {
+      const found = findFirstImage(p);
+      if (found) return found;
+    }
   }
+  return null;
+}
 
-  // Move/rename report to include suite + timestamp
-  const outName = `playwright-report-${suite}-${timestamp()}`;
-  const outDir = path.resolve(outName);
-  fs.renameSync(reportDir, outDir);
-  console.log(`Moved report to ${outName}`);
-
-  // Optionally create a zip for easy sharing (Windows uses Compress-Archive)
-  if (process.platform === 'win32') {
-    const zipName = `${outName}.zip`;
+async function zipReportDir(reportDir, outZip) {
+  try {
+    // Try to use archiver if installed
+    const archiver = require('archiver');
+    const output = fs.createWriteStream(outZip);
+    const archive = archiver('zip', { zlib: { level: 9 } });
+    return new Promise((resolve, reject) => {
+      output.on('close', () => resolve());
+      archive.on('error', (err) => reject(err));
+      archive.pipe(output);
+      archive.directory(reportDir, false);
+      archive.finalize();
+    });
+  } catch (err) {
+    console.warn('archiver not available, falling back to zip command if present');
+    // Try platform zip
     try {
-      run(`powershell -Command "Compress-Archive -Path '${outDir}/*' -DestinationPath '${zipName}' -Force"`);
-      console.log(`Created ${zipName}`);
+      if (process.platform === 'win32') {
+        // Use PowerShell Compress-Archive
+        execSync(`powershell -Command "Compress-Archive -Path '${reportDir}\\*' -DestinationPath '${outZip}' -Force"`, { stdio: 'inherit' });
+      } else {
+        execSync(`zip -r '${outZip}' .`, { cwd: reportDir, stdio: 'inherit' });
+      }
+      return;
     } catch (e) {
-      console.warn('Failed to create zip via PowerShell:', e.message || e);
+      console.warn('zip fallback failed:', e.message || e);
+      return;
+    }
+  }
+}
+
+function writeLatestMeta(outDir, zipPath) {
+  const meta = {
+    report: outDir,
+    zip: zipPath || null,
+    timestamp: new Date().toISOString()
+  };
+  fs.writeFileSync('latest-report.json', JSON.stringify(meta, null, 2));
+}
+
+function copyPreviewImage(foundImage) {
+  if (!foundImage) return null;
+  const target = path.resolve('latest-report-preview' + path.extname(foundImage));
+  fs.copyFileSync(foundImage, target);
+  // Also update a small markdown for quick viewing in repo
+  const md = `# Latest Report Preview\n\n![latest report preview](${path.basename(target)})\n`;
+  fs.writeFileSync('LATEST_REPORT.md', md);
+  return path.basename(target);
+}
+
+async function main() {
+  // args: optional suiteName and testsPath
+  const suite = process.argv[2] || 'suite';
+  const testsPath = process.argv[3] || '';
+
+  // Run Playwright tests (use provided path or default)
+  const testCmd = testsPath ? `npx playwright test ${testsPath}` : `npx playwright test`;
+  const skipTests = process.env.SKIP_TESTS;
+  if (skipTests) {
+    console.log('SKIP_TESTS set — skipping running Playwright tests');
+  } else {
+    try {
+      run(testCmd, { env: process.env });
+    } catch (err) {
+      console.warn('playwright test command failed (exit code ' + (err.code || '?') + '), continuing to collect report artifacts');
     }
   }
 
-  // Print final instructions
-  console.log('Report ready:', outDir);
-  console.log('Open with: npx playwright show-report ' + outDir);
-} catch (e) {
-  console.error('Error during run:', e.message || e);
-  process.exit(1);
+  // Move/rename the playwright-report folder if exists
+  const reportDir = fs.existsSync('playwright-report') ? `playwright-report` : null;
+  if (!reportDir) {
+    console.warn('No playwright-report folder found');
+    return;
+  }
+
+  const outDir = `${reportDir}-${suite}-${timestamp()}`;
+  try {
+    fs.renameSync(reportDir, outDir);
+  } catch (e) {
+    console.warn('rename failed, attempting copy fallback:', e.message || e);
+    try {
+      // Node 16+ has fs.cpSync for recursive copies
+      if (fs.cpSync) {
+        fs.cpSync(reportDir, outDir, { recursive: true });
+      } else {
+        // fallback: manual copy via child_process
+        execSync(`xcopy "${reportDir}" "${outDir}" /E /I /Q /Y`, { stdio: 'inherit' });
+      }
+    } catch (copyErr) {
+      console.warn('copy fallback failed:', copyErr.message || copyErr);
+    }
+  }
+
+  // Try to zip the report
+  const zipName = `${outDir}.zip`;
+  try {
+    await zipReportDir(outDir, zipName);
+  } catch (e) {
+    console.warn('Zipping report failed:', e.message || e);
+  }
+
+  // Write latest metadata and create preview image
+  writeLatestMeta(outDir, fs.existsSync(zipName) ? zipName : null);
+
+  // Find first image and copy as preview
+  const firstImage = findFirstImage(outDir);
+  const preview = copyPreviewImage(firstImage);
+  if (preview) console.log('Wrote preview image:', preview);
+
+  // Auto-open report unless CI or SKIP_AUTO_OPEN
+  const skipOpen = process.env.CI || process.env.SKIP_AUTO_OPEN;
+  if (!skipOpen) {
+    try {
+      run(`npx playwright show-report ${outDir}`);
+    } catch (e) {
+      console.warn('Failed to open report:', e.message || e);
+    }
+  } else {
+    console.log('Skipping auto-open (CI or SKIP_AUTO_OPEN set)');
+  }
 }
+
+main().catch((e) => {
+  console.error(e);
+  process.exit(1);
+});
