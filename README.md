@@ -64,6 +64,40 @@ For production testing, set repository secrets in GitHub:
 - `OHRM_USER`: Admin username
 - `OHRM_PASS`: Admin password
 
+### VS Code Setup
+
+For the best development experience with Playwright, set up the following in Visual Studio Code:
+
+1. **Install Playwright Extension:**
+   - Open VS Code
+   - Go to Extensions (Ctrl+Shift+X)
+   - Search for "Playwright Test for VSCode"
+   - Install the official Playwright extension by Microsoft
+
+2. **Extension Features:**
+   - **Test Explorer**: View and run tests directly from VS Code
+   - **Debug Tests**: Set breakpoints and debug test execution
+   - **Code Generation**: Generate test code by recording interactions
+   - **Test Results**: View test output and screenshots inline
+
+3. **Configure Extension:**
+   - The extension will automatically detect your Playwright configuration
+   - Test files will appear in the Test Explorer sidebar
+   - Click the play button next to any test to run it
+
+4. **Debug Configuration (optional):**
+   - The extension provides built-in debug configurations
+   - Press F5 or go to Run → Start Debugging
+   - Select "Debug Playwright Test" configuration
+
+5. **Code Generation:**
+   ```bash
+   # Generate test code by recording browser interactions
+   npx playwright codegen https://opensource-demo.orangehrmlive.com
+   ```
+   - This opens a browser where you can interact with the site
+   - Playwright generates the corresponding test code automatically
+
 ## Running Tests
 
 ### Local Development
