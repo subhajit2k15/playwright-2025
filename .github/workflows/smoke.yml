@@ -1,0 +1,53 @@
+name: Smoke Tests
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  smoke-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Cache Playwright browsers
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-playwright-browsers-${{ hashFiles('package-lock.json') }}
+          restore-keys: |
+            ${{ runner.os }}-playwright-browsers-
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install Playwright browsers
+        run: npx playwright install --with-deps
+
+      - name: Run Smoke Tests (OrangeHRM Login & Dashboard)
+        env:
+          BASE_URL: ${{ secrets.BASE_URL }}
+          OHRM_USER: ${{ secrets.OHRM_USER }}
+          OHRM_PASS: ${{ secrets.OHRM_PASS }}
+        run: |
+          # Run tests from login.spec.ts, dashboard.spec.ts, and dashboard-advanced.spec.ts
+          npx playwright test tests/orangehrm/login.spec.ts tests/orangehrm/dashboard.spec.ts tests/orangehrm/dashboard-advanced.spec.ts --reporter=line
+
+      - name: Upload Smoke Test Results (on failure)
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: smoke-test-results
+          path: test-results
